@@ -54,7 +54,21 @@ All merchant API calls use:
 Authorization: Bearer pk_<prefix>_<secret>
 ```
 
-Sandbox and live environments are selected by `baseUrl`.
+The key decides which mode you are in, not `baseUrl`. A `pk_test_<prefix>_<secret>` key resolves
+to your sandbox merchant and a `pk_<prefix>_<secret>` key resolves to your live one, against the
+same host. The two cannot cross: a test key authenticating against a live merchant is rejected,
+and so is the reverse.
+
+`baseUrl` exists to point the client at a self-hosted or local PayKrypt instance. It is not how
+you reach test mode.
+
+```php
+if (!$paykrypt->isTestMode()) {
+    throw new RuntimeException('Refusing to run the integration suite against a live key');
+}
+```
+
+See [Test mode](#test-mode) below.
 
 ## Idempotency
 
@@ -102,6 +116,9 @@ $paykrypt->webhooks->register([
     'events' => ['payment.confirmed.v1'],
 ]);
 
+// What was actually sent to your endpoints, what they answered, and which attempt it was.
+$paykrypt->webhooks->deliveries(['limit' => 20, 'paymentIntentId' => 'pi_...']);
+
 $paykrypt->addressBook->create([
     'label' => 'Treasury wallet',
     'address' => 'TXYZ...',
@@ -121,6 +138,60 @@ $paykrypt->pricing->rates(['currency' => 'USD', 'symbols' => ['BTC', 'ETH', 'USD
 ```
 
 Responses are returned as associative arrays to stay compatible with PayKrypt's evolving API response shapes.
+
+## Test mode
+
+A `pk_test_` key puts every call into your sandbox merchant. Payments there run through the real
+settlement pipeline, so you get the same status transitions, ledger postings and webhooks, with
+no blockchain involved and nothing moving on-chain.
+
+Your sandbox key is created with your account and is permanently viewable in the dashboard, so
+there is no setup step.
+
+```php
+$paykrypt = new PayKryptClient(['apiKey' => getenv('PAYKRYPT_TEST_KEY')]);
+
+if (!$paykrypt->isTestMode()) {
+    throw new RuntimeException('Refusing to run tests against a live key');
+}
+
+$intent = $paykrypt->paymentIntents->create(['amount' => '25.00', 'currency' => 'USD']);
+
+$paykrypt->test->pay($intent['id'], [
+    'scenario' => 'confirm',
+    'chainId' => 'tron',
+    'assetSymbol' => 'USDT',
+]);
+```
+
+Scenarios: `detect`, `confirm`, `underpay`, `overpay`, `reject`. Call `pay()` twice with the same
+`txId` to simulate a redelivered event and check your handler is idempotent, or twice without one
+to build up a multi-transaction payment.
+
+```php
+$paykrypt->test->expire($intent['id']);
+
+// A sandbox payout waits in `pending` exactly as a real one does. Drive the outcome:
+$paykrypt->test->completePayout($payout['id'], ['outcome' => 'confirmed']);
+$paykrypt->test->completeRefund($refund['id'], [
+    'outcome' => 'rejected',
+    'reason' => 'Insufficient hot wallet balance',
+]);
+```
+
+Two things to know about these four methods:
+
+- **They are unauthenticated, and the gate is the target rather than the caller.** Each resolves
+  the intent, payout or refund and refuses with `403` unless the merchant behind it is in test
+  mode. A `403` therefore means the resource you named belongs to a live business, most often
+  because it was created with a live key. Your key is not sent on these calls.
+- **They are limited to 10 requests per minute per calling IP address.** The client retries a
+  `429` with backoff and honours `Retry-After`, but a suite that fans out will still feel it.
+
+Conversions are refused in test mode with an explanatory error rather than faked, because faking
+hedge accounting would report numbers that do not mean anything.
+
+Full reference: https://docs.paykrypt.io/api/test-mode
 
 ## Webhook Verification
 

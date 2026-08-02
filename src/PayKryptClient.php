@@ -16,6 +16,7 @@ use PayKrypt\Resource\PaymentIntentsResource;
 use PayKrypt\Resource\PayoutsResource;
 use PayKrypt\Resource\PricingResource;
 use PayKrypt\Resource\RefundsResource;
+use PayKrypt\Resource\TestResource;
 use PayKrypt\Resource\WebhooksResource;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
@@ -45,6 +46,8 @@ class PayKryptClient
     public readonly CurrenciesResource $currencies;
     public readonly AssetsResource $assets;
     public readonly PricingResource $pricing;
+    /** Simulation controls. Only meaningful for a pk_test_ key. */
+    public readonly TestResource $test;
 
     /**
      * @param array{
@@ -85,6 +88,22 @@ class PayKryptClient
         $this->currencies = new CurrenciesResource($this);
         $this->assets = new AssetsResource($this);
         $this->pricing = new PricingResource($this);
+        $this->test = new TestResource($this);
+    }
+
+    /**
+     * True when this client was constructed with a test-mode key.
+     *
+     * Shape-based, matching what the API enforces, so it cannot disagree with the server. A
+     * pk_test_ key can only authenticate against a sandbox merchant and a live key can only
+     * authenticate against a live one; the guard rejects any crossing.
+     *
+     * Useful as a guard in a test suite. A misconfigured environment variable pointing an
+     * integration suite at production is cheap to catch here and expensive to catch later.
+     */
+    public function isTestMode(): bool
+    {
+        return str_starts_with($this->apiKey, 'pk_test_');
     }
 
     /**

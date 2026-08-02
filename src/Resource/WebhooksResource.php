@@ -26,4 +26,23 @@ final class WebhooksResource
     {
         return $this->client->request('DELETE', '/v1/webhooks/' . rawurlencode($id));
     }
+
+    /**
+     * Recent delivery attempts across your endpoints, newest first.
+     *
+     * Includes the payload that was sent, the HTTP status your endpoint returned, and the
+     * attempt number, so a failing integration can be diagnosed without adding logging on your
+     * own side. Retries appear as separate rows sharing an eventType and payload, distinguished
+     * by attemptNumber.
+     *
+     * Requires the webhooks:read scope, and works in both live and test mode. The signing
+     * secret is never returned.
+     *
+     * @param array{limit?: int, paymentIntentId?: string} $params
+     *        Limit is clamped server side to 1..100 and defaults to 20.
+     */
+    public function deliveries(array $params = []): mixed
+    {
+        return $this->client->request('GET', '/v1/webhooks/deliveries' . PayKryptClient::query($params));
+    }
 }
